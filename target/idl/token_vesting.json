@@ -1,0 +1,596 @@
+{
+  "address": "55JCny3FUdGfu7D4aMBThJHmucF1hLnyfp1hMaVk1KYB",
+  "metadata": {
+    "name": "token_vesting",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Vesting lineal con cliff, revocable, sobre SPL tokens — pieza #8 (Track B Solana)"
+  },
+  "docs": [
+    "# Token Vesting — vesting lineal con cliff, revocable, sobre SPL tokens",
+    "",
+    "Pieza #8 del portfolio (Track B Solana). El equivalente Solana del patrón",
+    "`VestingWallet` de OpenZeppelin, pero expresado en la arquitectura nativa de",
+    "Solana: en vez de un contrato con estado que custodia balances, hay una",
+    "**cuenta de vesting (PDA)** que describe el cronograma y una **bóveda (token",
+    "account propiedad de esa PDA)** que custodia los tokens. La PDA firma las",
+    "salidas de la bóveda vía CPI al SPL Token Program.",
+    "",
+    "Cronograma (idéntico a la semántica de OZ + cliff):",
+    "- antes del `cliff_ts`: 0 liberable (aunque haya transcurrido tiempo).",
+    "- en/después del cliff: la porción lineal *desde `start_ts`* pasa a estar",
+    "disponible de golpe, y sigue liberándose linealmente hasta `end_ts`.",
+    "- en/después de `end_ts`: 100% liberado.",
+    "",
+    "`release()` es permissionless (como en OZ): el destino es siempre el",
+    "beneficiario fijo, así que cualquiera puede gatillar la liberación —",
+    "keeper-friendly, sin superficie de ataque nueva. `revoke()` solo la puede",
+    "llamar el creador y solo si el vesting se creó `revocable`: congela lo ya",
+    "devengado a favor del beneficiario y le devuelve al creador lo no devengado."
+  ],
+  "instructions": [
+    {
+      "name": "initialize",
+      "docs": [
+        "Crea un vesting y fondea la bóveda con `total_amount` desde la ATA del creador."
+      ],
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "beneficiary"
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "creator_token_account",
+          "docs": [
+            "ATA del creador desde la que se fondea la bóveda."
+          ],
+          "writable": true
+        },
+        {
+          "name": "vesting",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              },
+              {
+                "kind": "account",
+                "path": "beneficiary"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "docs": [
+            "Bóveda: token account propiedad de la PDA de vesting (ella firma las salidas)."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vesting"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "rent",
+          "address": "SysvarRent111111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "total_amount",
+          "type": "u64"
+        },
+        {
+          "name": "start_ts",
+          "type": "i64"
+        },
+        {
+          "name": "cliff_ts",
+          "type": "i64"
+        },
+        {
+          "name": "end_ts",
+          "type": "i64"
+        },
+        {
+          "name": "revocable",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "release",
+      "docs": [
+        "Libera al beneficiario todo lo devengado y todavía no liberado. Permissionless."
+      ],
+      "discriminator": [
+        253,
+        249,
+        15,
+        206,
+        28,
+        127,
+        193,
+        241
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "docs": [
+            "Permissionless: cualquiera paga la tx; el destino es el beneficiario fijo."
+          ],
+          "signer": true
+        },
+        {
+          "name": "vesting",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vesting.creator",
+                "account": "Vesting"
+              },
+              {
+                "kind": "account",
+                "path": "vesting.beneficiary",
+                "account": "Vesting"
+              },
+              {
+                "kind": "account",
+                "path": "vesting.mint",
+                "account": "Vesting"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vesting"
+              }
+            ]
+          }
+        },
+        {
+          "name": "beneficiary_token_account",
+          "docs": [
+            "ATA del beneficiario (destino). Debe ser del beneficiario y del mint correctos."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "revoke",
+      "docs": [
+        "El creador revoca (solo si `revocable`): congela lo devengado a favor del",
+        "beneficiario y le devuelve lo NO devengado. Idempotencia: no re-revocable."
+      ],
+      "discriminator": [
+        170,
+        23,
+        31,
+        34,
+        133,
+        173,
+        93,
+        242
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "vesting"
+          ]
+        },
+        {
+          "name": "vesting",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vesting.creator",
+                "account": "Vesting"
+              },
+              {
+                "kind": "account",
+                "path": "vesting.beneficiary",
+                "account": "Vesting"
+              },
+              {
+                "kind": "account",
+                "path": "vesting.mint",
+                "account": "Vesting"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vesting"
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator_token_account",
+          "docs": [
+            "ATA del creador (recibe lo no devengado)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Vesting",
+      "discriminator": [
+        100,
+        149,
+        66,
+        138,
+        95,
+        200,
+        128,
+        241
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "TokensReleased",
+      "discriminator": [
+        133,
+        146,
+        36,
+        133,
+        72,
+        255,
+        122,
+        204
+      ]
+    },
+    {
+      "name": "VestingCreated",
+      "discriminator": [
+        181,
+        223,
+        229,
+        220,
+        204,
+        6,
+        169,
+        125
+      ]
+    },
+    {
+      "name": "VestingRevoked",
+      "discriminator": [
+        215,
+        148,
+        193,
+        127,
+        237,
+        245,
+        90,
+        75
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "ZeroAmount",
+      "msg": "El monto total debe ser mayor que cero"
+    },
+    {
+      "code": 6001,
+      "name": "BadSchedule",
+      "msg": "end_ts debe ser posterior a start_ts"
+    },
+    {
+      "code": 6002,
+      "name": "BadCliff",
+      "msg": "cliff_ts debe estar entre start_ts y end_ts"
+    },
+    {
+      "code": 6003,
+      "name": "NothingToRelease",
+      "msg": "No hay nada devengado para liberar todavia"
+    },
+    {
+      "code": 6004,
+      "name": "NotRevocable",
+      "msg": "Este vesting no es revocable"
+    },
+    {
+      "code": 6005,
+      "name": "AlreadyRevoked",
+      "msg": "Este vesting ya fue revocado"
+    },
+    {
+      "code": 6006,
+      "name": "OnlyCreator",
+      "msg": "Solo el creador puede ejecutar esta accion"
+    },
+    {
+      "code": 6007,
+      "name": "MintMismatch",
+      "msg": "El mint del token account no coincide con el del vesting"
+    },
+    {
+      "code": 6008,
+      "name": "OwnerMismatch",
+      "msg": "El owner del token account no es el esperado"
+    },
+    {
+      "code": 6009,
+      "name": "MathOverflow",
+      "msg": "Overflow aritmetico"
+    }
+  ],
+  "types": [
+    {
+      "name": "TokensReleased",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vesting",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Vesting",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "beneficiary",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_amount",
+            "type": "u64"
+          },
+          {
+            "name": "released",
+            "type": "u64"
+          },
+          {
+            "name": "start_ts",
+            "type": "i64"
+          },
+          {
+            "name": "cliff_ts",
+            "type": "i64"
+          },
+          {
+            "name": "end_ts",
+            "type": "i64"
+          },
+          {
+            "name": "revocable",
+            "type": "bool"
+          },
+          {
+            "name": "revoked",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VestingCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vesting",
+            "type": "pubkey"
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "beneficiary",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_amount",
+            "type": "u64"
+          },
+          {
+            "name": "start_ts",
+            "type": "i64"
+          },
+          {
+            "name": "cliff_ts",
+            "type": "i64"
+          },
+          {
+            "name": "end_ts",
+            "type": "i64"
+          },
+          {
+            "name": "revocable",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VestingRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vesting",
+            "type": "pubkey"
+          },
+          {
+            "name": "refunded",
+            "type": "u64"
+          },
+          {
+            "name": "vested",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ]
+}
